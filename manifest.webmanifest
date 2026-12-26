@@ -1,0 +1,2 @@
+{"name":"5k trainer","short_name":"5k trainer","description":"Beginner to 5k in 10 weeks","start_url":"./","scope":"./","display":"standalone","orientation":"portrait","background_color":"#12a5ee","theme_color":"#12a5ee",
+"icons":[{"src":"icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}
