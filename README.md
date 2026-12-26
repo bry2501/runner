@@ -1,7 +1,7 @@
 # 5k trainer
 
 A phone web app for the 10-week "beginner to 5k" plan by This Messy Happy: the next session, interval timers with
-beeps and voice, and a chart you colour in day by day. No build step and no dependencies.
+beeps and voice, and a week-by-week list to tick off. No build step and no dependencies.
 
 - `plan.js`: the schedules, in the same notation as the original chart. The 20-week plan uses the chart's weeks as
   its even weeks, with a halfway step before each one

@@ -3,7 +3,6 @@ const { PROGRAMS } = PLAN;
 const ALL = Object.values(PROGRAMS).flatMap(p => p.sessions);
 const $ = s => document.querySelector(s);
 const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
-const WEEKDAY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const byId = Object.fromEntries(ALL.map(s => [s.id, s]));
 
 /* ---------- storage ---------- */
@@ -74,79 +73,77 @@ const spoken = s => {
 };
 const kmOf = s => s.segs.find(x => x.km)?.km;
 const total = s => s.segs.reduce((a, x) => a + (x.dur || 0), 0);
-const mins = s => +(s / 60).toFixed(1);
-const label = s => kmOf(s) ? `${kmOf(s)} km` : `${Math.round(total(s) / 60)} min`;
 const kind = s => s.day === 'mon' ? 'str' : s.race ? 'race' : 'run';
-const title = s => kind(s) === 'race' ? 'Your 5k' : `Week ${s.week}, ${DAYS[s.day]}`;
+const title = s => `Week ${s.week}, ${DAYS[s.day]}`;
 const stepName = x => x.name || { run: 'Run', walk: 'Walk', rest: 'Rest' }[x.type];
 const amount = x => x.km ? `${x.km} km` : clock(x.dur);
-function summary(s) {
-  const t = total(s), km = kmOf(s);
-  if (s.day === 'mon') return `Strength and conditioning, ${mins(t).toFixed(0)} minutes`;
-  if (km) return t ? `${km} km run, plus ${mins(t)} minutes to warm up and cool down` : 'Run 5 km without stopping';
-  const run = s.segs.reduce((a, x) => a + (x.type === 'run' ? x.dur : 0), 0);
-  return `${mins(t)} minutes, ${mins(run)} of them running`;
-}
-const bars = s => `<div class="bars" aria-hidden="true">${s.segs.map(x =>
-  `<i class="${x.type}" style="flex-grow:${x.dur || x.km * 480}"></i>`).join('')}</div>`;
-function steps(s) {
-  const out = [];
-  for (let i = 0; i < s.segs.length; i++) {
-    const x = s.segs[i];
-    if (s.day === 'mon') { if (x.type === 'move' && x.round === 1) out.push([x.name, clock(x.dur)]); continue; }
-    if (x.rounds) {
-      const n = s.segs.slice(i).findIndex(y => y.round !== 1), group = s.segs.slice(i, i + n);
-      out.push([`${x.rounds} rounds`, group.map(y => `${stepName(y).toLowerCase()} ${amount(y)}`).join(', ')]);
-      i += x.rounds * n - 1;
-    } else out.push([stepName(x), amount(x)]);
+const words = x => {
+  const m = Math.floor(x.dur / 60), r = x.dur % 60;
+  return `${x.type} ${x.km ? `${x.km} km` : [m && `${m} min`, r && `${r} sec`].filter(Boolean).join(' ')}`;
+};
+const cap = t => t[0].toUpperCase() + t.slice(1);
+// One line, for the plan list.
+const brief = s => s.day === 'mon' ? `Strength, ${Math.round(total(s) / 60)} minutes` :
+  kmOf(s) ? `Run ${kmOf(s)} km` : `Walk and run, ${Math.round(total(s) / 60)} minutes`;
+// The whole session as a few plain instructions.
+function lines(s) {
+  const g = s.segs;
+  if (s.day === 'mon') return [['Do twice', g.filter(x => x.type === 'move' && x.round === 1).map(x => x.name).join(', ')], ['Each one', '40 seconds, then rest 20 seconds']];
+  if (g.length === 1) return [['Today is the day', cap(words(g[0]))]];
+  const out = [[g[0].type === 'walk' ? 'Warm up' : 'Start', cap(words(g[0]))]];
+  for (let i = 1; i < g.length - 1;) {
+    const n = g[i].rounds;
+    let j = i + 1;
+    if (n) while (g[j].round === 1) j++;
+    else while (j < g.length - 1 && !g[j].rounds) j++;
+    out.push([n ? `Repeat ${n} times` : 'Then', cap(g.slice(i, j).map(words).join(', '))]);
+    i = n ? i + n * (j - i) : j;
   }
-  return `<ul class="steps">${out.map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('')}</ul>` +
-    (s.day === 'mon' ? `<p class="note">Two rounds, 20 seconds rest between moves. The original plan only says "strength and conditioning", so this circuit is a suggestion. Do your own routine and tick the day off if you prefer.</p>` : '');
+  const z = g[g.length - 1];
+  out.push([z.type === 'walk' ? 'Cool down' : 'Finish', cap(words(z))]);
+  return out;
 }
+const steps = s => `<dl class="steps">${lines(s).map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
 
 /* ---------- screens ---------- */
 let tab = 'today';
 const TICK = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>';
-function cells(p, week, next) {
-  return ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(d => {
-    const s = byId[`${p.prefix}w${week}-${d}`];
-    if (!s) return '<span class="rest-d" title="Rest day"></span>';
-    const done = isDone(s);
-    return `<button class="cell ${kind(s)} ${done ? 'done' : ''} ${s === next ? 'next' : ''}" data-a="open" data-id="${s.id}"
-      aria-label="Week ${week} ${DAYS[d]}, ${d === 'mon' ? 'strength' : label(s)}${done ? ', done' : ''}">${done ? TICK : ''}${d === 'mon' ? (done ? '' : 'Str.') : label(s)}</button>`;
-  }).join('');
-}
-const HEAD = '<span>Mon</span><span>Tue</span><span></span><span>Thu</span><span></span><span>Sat</span><span></span>';
+let openWeeks = new Set();
 
-function today() {
-  const p = current(), s = nextSession(p), n = p.sessions.filter(isDone).length, all = p.sessions.length;
-  const runMin = Math.round(p.sessions.reduce((a, x) => a + (isDone(x) && log[x.id].run || 0), 0) / 60);
-  if (!s) return `<section class="hero"><div class="wrap"><h1>You did it</h1><p>All ${all} sessions done, right up to 5 km. Repeat any week from the ${p.weeks} weeks tab to keep going.</p></div></section>`;
-  const wd = WEEKDAY[new Date().getDay()];
-  const doneToday = Object.entries(log).some(([id, e]) => byId[id] && e.on && new Date(e.at).toDateString() === new Date().toDateString());
-  const when = doneToday ? 'Done for today. Next up' : !n ? 'Start here' :
-    wd === s.day ? 'Today' : ['wed', 'fri', 'sun'].includes(wd) ? 'Rest day today. Next up' : 'Next up';
-  return `<section class="hero ${kind(s)}"><div class="wrap">
-    <p>${when}</p><h1>${title(s)}</h1><p>${summary(s)}</p>
-    ${bars(s)}
-    ${kind(s) === 'run' ? '<p class="key"><span>Run</span><span class="w">Walk</span></p>' : ''}
-    <button class="big" data-a="start" data-id="${s.id}">Start</button>
-    <button class="link" data-a="open" data-id="${s.id}">See steps or tick off</button>
-  </div></section>
-  <section class="wrap block"><h2>Week ${s.week} of ${p.weeks}</h2>
-    <div class="row nowk head">${HEAD}</div><div class="row nowk">${cells(p, s.week, s)}</div></section>
-  <section class="wrap block"><h2>${n} of ${all} sessions done</h2>
-    <div class="meter"><i style="width:${n / all * 100}%"></i></div>
-    <p class="soft">${runMin ? `${runMin} minutes of running so far` : 'Running minutes add up here as you go'}</p></section>`;
+function choose() {
+  return `<section class="hero full"><div class="wrap"><h1>From walking to running 5 km</h1>
+    <p>Three runs and one strength day a week. The app tells you when to walk and when to run.</p>
+    <h2 style="margin:28px 0 12px">How long do you want to take?</h2>
+    <button class="big" data-a="follow" data-p="20">20 weeks<small>Gentler, builds up slowly</small></button>
+    <button class="big" style="margin-top:12px" data-a="follow" data-p="10">10 weeks<small>Builds up twice as fast</small></button>
+    <p style="margin-top:16px">You can change this later.</p></div></section>`;
 }
-function plan(p) {
-  const next = nextSession(p), on = p === current();
-  return `<section class="wrap page"><h1>${p.weeks} weeks to 5k</h1>
-    ${p.weeks === 20 ? '<p class="soft intro">The same plan, building up half as fast. Even weeks are the 10-week plan, odd weeks are a step halfway in between.</p>' : ''}
-    ${on ? '<p class="intro"><b>You are following this plan.</b></p>' : `<button class="big intro" data-a="follow" data-p="${p.key}">Follow this plan</button>`}
-    <p class="soft intro">Tap a day to see it, start it or tick it off. Amber strips are rest days.</p>
-    <div class="row head"><span></span>${HEAD}</div>
-    ${Array.from({ length: p.weeks }, (_, i) => `<div class="row"><b>${i + 1}</b>${cells(p, i + 1, next)}</div>`).join('')}</section>`;
+function today() {
+  if (!settings.program && !ALL.some(isDone)) return choose();
+  const p = current(), s = nextSession(p), n = p.sessions.filter(isDone).length, all = p.sessions.length;
+  if (!s) return `<section class="hero"><div class="wrap"><h1>You did it</h1><p>All ${all} sessions done, right up to 5 km. Open Plan to repeat any of them.</p></div></section>`;
+  const doneToday = ALL.some(x => isDone(x) && new Date(log[x.id].at).toDateString() === new Date().toDateString());
+  return `<section class="hero ${kind(s)}"><div class="wrap">
+    <p>${doneToday ? 'Done for today. Next time:' : 'Your next session'}</p><h1>${title(s)}</h1>
+    ${steps(s)}
+    <button class="big" data-a="start" data-id="${s.id}">Start</button>
+    <button class="link" data-a="tick" data-id="${s.id}">${s.day === 'mon' ? 'Skip or already did it' : 'I already did this'}</button>
+  </div></section>
+  <section class="wrap block"><div class="meter"><i style="width:${n / all * 100}%"></i></div>
+    <p class="soft">${n} of ${all} sessions done</p></section>`;
+}
+function plan() {
+  const p = current(), next = nextSession(p);
+  return `<section class="wrap page"><h1>Your plan</h1>
+    <div class="switch" role="group" aria-label="Plan length">${[10, 20].map(k =>
+      `<button data-a="length" data-p="${k}" aria-pressed="${p.weeks === k}">${k} weeks</button>`).join('')}</div>
+    <p class="soft">Rest on Wednesday, Friday and Sunday.</p>
+    ${Array.from({ length: p.weeks }, (_, i) => {
+      const w = i + 1, ss = p.sessions.filter(x => x.week === w), n = ss.filter(isDone).length;
+      return `<details data-w="${w}" ${openWeeks.has(w) ? 'open' : ''}><summary><b>Week ${w}</b><span>${n === 4 ? 'Done' : n ? `${n} of 4 done` : ''}</span></summary>
+        ${ss.map(x => `<div class="day ${x === next ? 'next' : ''}"><button data-a="open" data-id="${x.id}"><b>${DAYS[x.day]}</b>${brief(x)}</button>
+          <button class="check" data-a="${isDone(x) ? 'untick' : 'tick'}" data-id="${x.id}" aria-pressed="${isDone(x)}" aria-label="${title(x)} done">${isDone(x) ? TICK : ''}</button></div>`).join('')}</details>`;
+    }).join('')}</section>`;
 }
 function settingsView() {
   const opt = (k, a, b) => `<label class="opt"><span><b>${a}</b><small>${b}</small></span><input type="checkbox" id="set-${k}" data-set="${k}" ${settings[k] ? 'checked' : ''}></label>`;
@@ -156,11 +153,13 @@ function settingsView() {
     ${opt('vibrate', 'Vibration', 'Not available on iPhone')}
     ${opt('gps', 'GPS distance', 'Measures the Saturday kilometres')}
     <button class="line" style="margin-top:22px" data-a="test">Test the sound</button>
-    <p class="note">Keep the app open on screen while you train. If you lock the phone the clock stays right, but the phone may silence the cues. Use the Lock button to stop pocket taps.</p>
+    <p class="note">Keep the app open on screen while you train. If you lock the phone the clock stays right, but the phone may silence the cues. Tap Lock on the timer before putting the phone in a pocket.</p>
     <button class="line" data-a="reset">Clear all progress</button></section>`;
 }
 function render() {
-  $('#view').innerHTML = { today, plan10: () => plan(PROGRAMS[10]), plan20: () => plan(PROGRAMS[20]), settings: settingsView }[tab]();
+  const view = $('#view');
+  $('#tabs').hidden = !settings.program && !ALL.some(isDone);
+  view.innerHTML = { today, plan, settings: settingsView }[tab]();
   document.querySelectorAll('#tabs button').forEach(b =>
     b.dataset.v === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
 }
@@ -168,10 +167,11 @@ const sheet = $('#sheet');
 function show(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
 function openSession(s) {
   const e = log[s.id];
-  show(`<h2>${title(s)}</h2><p class="soft">${isDone(s) ? `Done ${new Date(e.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}` : summary(s)}</p>
+  show(`<h2>${title(s)}</h2><p class="soft">${isDone(s) ? `Done ${new Date(e.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}` : brief(s)}</p>
     ${steps(s)}
+    ${s.day === 'mon' ? '<p class="soft">These exercises are a suggestion. Any strength routine you like is fine.</p>' : ''}
     <button class="big" data-a="start" data-id="${s.id}">${isDone(s) ? 'Do it again' : 'Start'}</button>
-    <button class="line" data-a="${isDone(s) ? 'untick' : 'tick'}" data-id="${s.id}">${isDone(s) ? 'Mark as not done' : 'Tick off as done'}</button>
+    <button class="line" data-a="${isDone(s) ? 'untick' : 'tick'}" data-id="${s.id}">${isDone(s) ? 'Mark as not done' : 'I already did this'}</button>
     <button class="line" data-a="close">Close</button>`);
 }
 let toastT, undo;
@@ -185,7 +185,7 @@ function toast(msg, fn) {
 function setTick(id, on) {
   const before = log[id];
   mark(id, on);
-  toast(on ? 'Ticked off' : 'Marked as not done', () => mark(id, !!before?.on, before ? { run: before.run || 0, m: before.m || 0 } : {}));
+  toast(on ? 'Marked as done' : 'Marked as not done', () => mark(id, !!before?.on, before ? { run: before.run || 0, m: before.m || 0 } : {}));
 }
 
 /* ---------- sound ---------- */
@@ -262,32 +262,28 @@ function draw() {
   const { s, eng, paused } = P, x = eng.seg, nx = eng.segs[eng.idx + 1];
   el.hidden = false; $('#view').inert = $('#tabs').inert = true;
   el.className = x.type;
-  el.innerHTML = `<div class="top"><button data-a="end">End</button><span>${title(s)}</span><button data-a="lock">Lock</button></div>
-    <div class="mid"><h2>${stepName(x)}${x.km ? ` ${x.km} km` : ''}</h2>
+  el.innerHTML = `<div class="top"><span>${title(s)}</span>${paused ? '' : '<button data-a="lock">Lock</button>'}</div>
+    <div class="mid"><h2>${paused ? 'Paused' : stepName(x)}</h2>
       <div class="time" role="timer"></div>
-      <p class="sub">${x.rounds ? `Round ${x.round} of ${x.rounds}` : ''}</p>
-      <p class="sub">${nx ? `Next: ${stepName(nx).toLowerCase()} ${amount(nx)}` : 'Last one'}</p></div>
-    ${bars(s)}<p class="left" style="text-align:center"></p>
-    ${x.km ? `<button class="big finish" data-a="skip">I've run ${x.km} km</button>` : ''}
-    <div class="ctl"><button data-a="back">Back</button>
-      <button class="main" data-a="pause">${paused ? 'Resume' : 'Pause'}</button>
-      <button data-a="skip">Skip</button></div>`;
+      <p class="sub gps" ${x.km ? '' : 'hidden'}></p>
+      <p class="sub">${paused ? stepName(x) : nx ? `Then ${stepName(nx).toLowerCase()} ${amount(nx)}` : 'Last step'}</p></div>
+    <p class="left"></p><div class="meter"><i></i></div>
+    ${paused ? `<button class="big" data-a="pause">Resume</button>
+      <div class="ctl"><button data-a="back">Previous step</button><button data-a="skip">Skip step</button><button data-a="end">End</button></div>` :
+    `${x.km ? `<button class="big" data-a="skip">I've run ${x.km} km</button>` : ''}
+      <button class="big ${x.km ? 'second' : ''}" data-a="pause">Pause</button>`}`;
   if (P.locked) actions.lock(); // a new step must not drop the touch lock
   tick();
 }
 function tick() {
   const { eng } = P, x = eng.seg;
   el.querySelector('.time').textContent = clock(x.dur ? eng.left : eng.ms / 1000);
-  if (x.km) el.querySelector('.sub').textContent =
-    P.paused ? `Paused${eng.metres ? ` at ${(eng.metres / 1000).toFixed(2)} km` : ''}` :
-    P.gpsState === 'on' ? `${(eng.metres / 1000).toFixed(2)} km covered` :
-    P.gpsState === 'wait' ? 'Finding GPS' : 'No GPS. Tap below when you finish';
-  el.querySelectorAll('.bars i').forEach((b, i) => {
-    const f = i < eng.idx ? 1 : i > eng.idx ? 0 : x.dur ? eng.ms / x.dur / 1000 : Math.min(1, eng.metres / x.km / 1000);
-    b.style.setProperty('--p', f * 100 + '%');
-  });
-  const rest = eng.segs.slice(eng.idx).reduce((a, y) => a + (y.dur || 0), 0) - (x.dur ? eng.ms / 1000 : 0);
-  el.querySelector('.left').textContent = eng.segs.slice(eng.idx).some(y => y.km) ? '' : `${clock(Math.ceil(rest))} left in total`;
+  if (x.km) el.querySelector('.gps').textContent = eng.metres || P.gpsState === 'on' ?
+    `${(eng.metres / 1000).toFixed(2)} of ${x.km} km` : `Run ${x.km} km, then tap the button`;
+  const share = x.dur ? eng.ms / x.dur / 1000 : Math.min(1, eng.metres / x.km / 1000);
+  const size = y => y.dur || y.km * 480, sum = a => a.reduce((n, y) => n + size(y), 0);
+  el.querySelector('.meter i').style.width = (sum(eng.segs.slice(0, eng.idx)) + share * size(x)) / sum(eng.segs) * 100 + '%';
+  el.querySelector('.left').textContent = x.rounds ? `Round ${x.round} of ${x.rounds}` : `Step ${eng.idx + 1} of ${eng.segs.length}`;
 }
 // Screen wake lock and GPS follow the player state.
 async function syncDevice() {
@@ -317,6 +313,7 @@ async function syncDevice() {
   } else if (P && !on) { P.wake?.release(); P.wake = null; }
 }
 function stopGps(p) { if (p?.gps != null) { navigator.geolocation.clearWatch(p.gps); p.gps = null; p.gpsState = ''; p.dist.last = null; } }
+function go() { if (P.paused) wakeAudio(); P.paused = false; changed(); }
 function skip() { P.eng.next(); P.eng.done ? finish() : changed(); }
 function close() {
   clearInterval(P.timer); stopGps(P); P.wake?.release(); P = null; save('active', null);
@@ -337,20 +334,21 @@ function finish() {
   el.innerHTML = `<div class="mid"><h2>${kind(s) === 'race' ? 'You ran 5k' : 'Session done'}</h2>
     <div class="time">${run ? clock(run) : done}</div>
     <p class="sub">${run ? 'minutes of running' : 'sessions done out of ${sessions.length}'}</p>
-    <p class="sub">${title(s)} is ticked off.${n ? ` Next: ${title(n)}.` : ''}</p></div>
+    <p class="sub">${title(s)} is marked as done.${n ? ` Next: ${title(n)}.` : ''}</p></div>
     <button class="big" data-a="finished">Done</button>`;
 }
 
 /* ---------- actions ---------- */
 let holdT;
 const actions = {
-  tab: b => { tab = b.dataset.v; render(); scrollTo(0, 0); },
+  tab: b => { tab = b.dataset.v; openWeeks = new Set([nextSession()?.week]); render(); scrollTo(0, 0); },
   follow: b => { follow(b.dataset.p); tab = 'today'; render(); scrollTo(0, 0); },
+  length: b => { follow(b.dataset.p); openWeeks = new Set([nextSession()?.week]); render(); },
   open: b => openSession(byId[b.dataset.id]),
   close: () => sheet.close(),
   start: b => start(byId[b.dataset.id]),
-  tick: b => { sheet.close(); setTick(b.dataset.id, true); },
-  untick: b => { sheet.close(); setTick(b.dataset.id, false); },
+  tick: b => { if (sheet.open) sheet.close(); setTick(b.dataset.id, true); },
+  untick: b => { if (sheet.open) sheet.close(); setTick(b.dataset.id, false); },
   undo: () => { undo?.(); $('#toast').hidden = true; },
   test: () => { wakeAudio(); [660, 880, 1100].forEach((f, i) => tone(f, i * 0.16, 0.22)); buzz(300); say('Run, 2 minutes'); },
   reset: () => show(`<h2>Clear all progress?</h2><p class="soft">Every ticked day in both plans goes back to not done.</p>
@@ -362,17 +360,18 @@ const actions = {
     toast('Progress cleared', () => { for (const id in old) log[id] = { ...old[id], at: Date.now() }; save('log', log); push(); render(); });
   },
   pause: () => pause(!P.paused),
-  back: () => { loop(); if (P) { P.eng.back(); changed(); } },
-  skip: () => { loop(); if (P) skip(); },
+  // Jumping from the paused screen starts the new step straight away.
+  back: () => { loop(); if (P) { P.eng.back(); go(); } },
+  skip: () => { loop(); if (P) { P.eng.next(); P.eng.done ? finish() : go(); } },
   end: () => {
     pause(true); if (!P) return;
     show(`<h2>End this session?</h2><p class="soft">It is paused where you left it.</p>
       <button class="big" data-a="resume">Keep going</button>
-      <button class="line" data-a="endsave">End and tick off as done</button>
-      <button class="line" data-a="endquit">End without ticking off</button>`);
+      <button class="line" data-a="endsave">End and mark as done</button>
+      <button class="line" data-a="endquit">End without marking it done</button>`);
   },
   resume: () => { sheet.close(); pause(false); },
-  endsave: () => { sheet.close(); complete(); toast('Ticked off'); },
+  endsave: () => { sheet.close(); complete(); toast('Marked as done'); },
   endquit: () => { sheet.close(); close(); render(); },
   finished: () => { el.hidden = true; $('#view').inert = $('#tabs').inert = false; scrollTo(0, 0); },
   lock: () => {
@@ -385,6 +384,9 @@ const actions = {
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (b) actions[b.dataset.a](b);
 });
+document.addEventListener('toggle', e => {
+  const w = +e.target.dataset?.w; if (w) openWeeks[e.target.open ? 'add' : 'delete'](w);
+}, true);
 document.addEventListener('change', e => {
   const k = e.target.dataset?.set; if (k) { settings[k] = e.target.checked; save('settings', settings); }
 });
