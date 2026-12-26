@@ -1,12 +1,13 @@
 @font-face{font-family:Nunito;src:url(fonts/nunito.woff2) format("woff2");font-weight:200 1000;font-display:swap}
-:root{color-scheme:light dark;
-  --bg:light-dark(#fdf6f3,#2a2033);--ink:light-dark(#43314f,#f6ecf0);--soft:light-dark(#705f7c,#c0b0ca);
-  --line:light-dark(#ecdfe3,#4a3b56);--card:light-dark(#fff,#382b43);
-  --lilac:light-dark(#e6e1f5,#453a5e);--pink:light-dark(#f9d3ce,#6b414d);--blue:light-dark(#d9e7f2,#37495c);
-  --btn:light-dark(#43314f,#f3a6a0);--btn-ink:light-dark(#fff,#33233d);
+:root{color-scheme:light;
+  --bg:#fdf6f3;--ink:#43314f;--soft:#705f7c;
+  --line:#ecdfe3;--card:#fff;
+  --lilac:#e6e1f5;--pink:#f9d3ce;--blue:#d9e7f2;
+  --btn:#43314f;--btn-ink:#fff;
   --run:#f3a6a0;--walk:#d9d3f0;--str:#c3d9ea;--dark:#43314f;
   --num:Nunito,ui-rounded,system-ui,sans-serif}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#2a2033;--ink:#f6ecf0;--soft:#c0b0ca;--line:#4a3b56;--card:#382b43;--lilac:#453a5e;--pink:#6b414d;--blue:#37495c;--btn:#f3a6a0;--btn-ink:#33233d}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#2a2033;--ink:#f6ecf0;--soft:#c0b0ca;--line:#4a3b56;--card:#382b43;--lilac:#453a5e;--pink:#6b414d;--blue:#37495c;--btn:#f3a6a0;--btn-ink:#33233d}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
