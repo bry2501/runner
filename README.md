@@ -3,7 +3,8 @@
 A phone web app for the 10-week "beginner to 5k" plan by This Messy Happy: the next session, interval timers with
 beeps and voice, and a chart you colour in day by day. No build step and no dependencies.
 
-- `plan.js`: the schedule, in the same notation as the original chart
+- `plan.js`: the schedules, in the same notation as the original chart. The 20-week plan uses the chart's weeks as
+  its even weeks, with a halfway step before each one
 - `engine.js`: workout clock and GPS distance
 - `app.js`, `style.css`, `index.html`: the interface
 - `sw.js`, `manifest.webmanifest`: offline use and home-screen install

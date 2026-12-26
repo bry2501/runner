@@ -53,6 +53,9 @@ button{font:600 17px/1.2 Barlow,system-ui,sans-serif;color:inherit;background:no
 .page{padding-top:calc(26px + env(safe-area-inset-top,0px))}
 .page h1{margin-bottom:8px}
 
+.intro{margin-bottom:16px}
+.page .big{background:var(--run);color:var(--dark)}
+
 /* settings */
 .opt{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line);cursor:pointer}
 .opt b{font-weight:600;display:block}.opt small{font-size:15px;color:var(--soft)}
@@ -62,7 +65,7 @@ button{font:600 17px/1.2 Barlow,system-ui,sans-serif;color:inherit;background:no
 .note{margin:22px 0;color:var(--soft);font-size:15px}
 
 #tabs{position:fixed;inset:auto 0 0;display:flex;background:var(--bg);border-top:1px solid var(--line);padding:6px max(12px,calc(50vw - 300px)) calc(6px + env(safe-area-inset-bottom,0px))}
-#tabs button{flex:1;color:var(--soft)}
+#tabs button{flex:1 1 auto;padding-inline:8px;white-space:nowrap;color:var(--soft)}
 #tabs button[aria-current]{background:var(--dark);color:#fff}
 :root[data-theme=dark] #tabs button[aria-current]{background:#fff;color:var(--dark)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) #tabs button[aria-current]{background:#fff;color:var(--dark)}}

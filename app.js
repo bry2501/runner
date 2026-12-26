@@ -1,9 +1,10 @@
 {
-const { SESSIONS } = PLAN;
+const { PROGRAMS } = PLAN;
+const ALL = Object.values(PROGRAMS).flatMap(p => p.sessions);
 const $ = s => document.querySelector(s);
 const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 const WEEKDAY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-const byId = Object.fromEntries(SESSIONS.map(s => [s.id, s]));
+const byId = Object.fromEntries(ALL.map(s => [s.id, s]));
 
 /* ---------- storage ---------- */
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('5k-' + k)) ?? d; } catch { return d; } };
@@ -12,6 +13,12 @@ const settings = { voice: true, beeps: true, vibrate: true, gps: true, ...load('
 // log[id] = {on, at, run, m}: `at` is when it was ticked or unticked, so two devices merge by latest.
 let log = load('log', {});
 const isDone = s => !!log[s.id]?.on;
+// The plan the Today tab follows: the chosen one, else the one most recently trained on.
+function current() {
+  const last = ALL.filter(isDone).sort((a, b) => log[b.id].at - log[a.id].at)[0];
+  return PROGRAMS[settings.program] || PROGRAMS[last?.program] || PROGRAMS[10];
+}
+function follow(key) { settings.program = key; save('settings', settings); }
 let cloud = null; // set when running as a Claude artifact
 
 function mark(id, on, extra = {}) {
@@ -56,9 +63,9 @@ async function connect() {
 
 /* ---------- plan helpers ---------- */
 // Next = first unticked session after the furthest one done, so a skipped day never blocks you.
-function nextSession() {
-  const last = SESSIONS.findLastIndex(isDone);
-  return SESSIONS.slice(last + 1).find(s => !isDone(s)) || SESSIONS.find(s => !isDone(s));
+function nextSession({ sessions } = current()) {
+  const last = sessions.findLastIndex(isDone);
+  return sessions.slice(last + 1).find(s => !isDone(s)) || sessions.find(s => !isDone(s));
 }
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const spoken = s => {
@@ -69,7 +76,7 @@ const kmOf = s => s.segs.find(x => x.km)?.km;
 const total = s => s.segs.reduce((a, x) => a + (x.dur || 0), 0);
 const mins = s => +(s / 60).toFixed(1);
 const label = s => kmOf(s) ? `${kmOf(s)} km` : `${Math.round(total(s) / 60)} min`;
-const kind = s => s.day === 'mon' ? 'str' : s.id === 'w10-sat' ? 'race' : 'run';
+const kind = s => s.day === 'mon' ? 'str' : s.race ? 'race' : 'run';
 const title = s => kind(s) === 'race' ? 'Your 5k' : `Week ${s.week}, ${DAYS[s.day]}`;
 const stepName = x => x.name || { run: 'Run', walk: 'Walk', rest: 'Rest' }[x.type];
 const amount = x => x.km ? `${x.km} km` : clock(x.dur);
@@ -100,9 +107,9 @@ function steps(s) {
 /* ---------- screens ---------- */
 let tab = 'today';
 const TICK = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>';
-function cells(week, next) {
+function cells(p, week, next) {
   return ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(d => {
-    const s = byId[`w${week}-${d}`];
+    const s = byId[`${p.prefix}w${week}-${d}`];
     if (!s) return '<span class="rest-d" title="Rest day"></span>';
     const done = isDone(s);
     return `<button class="cell ${kind(s)} ${done ? 'done' : ''} ${s === next ? 'next' : ''}" data-a="open" data-id="${s.id}"
@@ -112,9 +119,9 @@ function cells(week, next) {
 const HEAD = '<span>Mon</span><span>Tue</span><span></span><span>Thu</span><span></span><span>Sat</span><span></span>';
 
 function today() {
-  const s = nextSession(), n = SESSIONS.filter(isDone).length;
-  const runMin = Math.round(Object.values(log).reduce((a, e) => a + (e.on && e.run || 0), 0) / 60);
-  if (!s) return `<section class="hero"><div class="wrap"><h1>You did it</h1><p>All 40 sessions done, right up to 5 km. Repeat any week from the Plan tab to keep going.</p></div></section>`;
+  const p = current(), s = nextSession(p), n = p.sessions.filter(isDone).length, all = p.sessions.length;
+  const runMin = Math.round(p.sessions.reduce((a, x) => a + (isDone(x) && log[x.id].run || 0), 0) / 60);
+  if (!s) return `<section class="hero"><div class="wrap"><h1>You did it</h1><p>All ${all} sessions done, right up to 5 km. Repeat any week from the ${p.weeks} weeks tab to keep going.</p></div></section>`;
   const wd = WEEKDAY[new Date().getDay()];
   const doneToday = Object.entries(log).some(([id, e]) => byId[id] && e.on && new Date(e.at).toDateString() === new Date().toDateString());
   const when = doneToday ? 'Done for today. Next up' : !n ? 'Start here' :
@@ -126,18 +133,20 @@ function today() {
     <button class="big" data-a="start" data-id="${s.id}">Start</button>
     <button class="link" data-a="open" data-id="${s.id}">See steps or tick off</button>
   </div></section>
-  <section class="wrap block"><h2>Week ${s.week} of 10</h2>
-    <div class="row nowk head">${HEAD}</div><div class="row nowk">${cells(s.week, s)}</div></section>
-  <section class="wrap block"><h2>${n} of 40 sessions done</h2>
-    <div class="meter"><i style="width:${n / 40 * 100}%"></i></div>
+  <section class="wrap block"><h2>Week ${s.week} of ${p.weeks}</h2>
+    <div class="row nowk head">${HEAD}</div><div class="row nowk">${cells(p, s.week, s)}</div></section>
+  <section class="wrap block"><h2>${n} of ${all} sessions done</h2>
+    <div class="meter"><i style="width:${n / all * 100}%"></i></div>
     <p class="soft">${runMin ? `${runMin} minutes of running so far` : 'Running minutes add up here as you go'}</p></section>`;
 }
-function plan() {
-  const next = nextSession();
-  return `<section class="wrap page"><h1>10 weeks to 5k</h1>
-    <p class="soft" style="margin-bottom:18px">Tap a day to see it, start it or tick it off. Amber strips are rest days.</p>
+function plan(p) {
+  const next = nextSession(p), on = p === current();
+  return `<section class="wrap page"><h1>${p.weeks} weeks to 5k</h1>
+    ${p.weeks === 20 ? '<p class="soft intro">The same plan, building up half as fast. Even weeks are the 10-week plan, odd weeks are a step halfway in between.</p>' : ''}
+    ${on ? '<p class="intro"><b>You are following this plan.</b></p>' : `<button class="big intro" data-a="follow" data-p="${p.key}">Follow this plan</button>`}
+    <p class="soft intro">Tap a day to see it, start it or tick it off. Amber strips are rest days.</p>
     <div class="row head"><span></span>${HEAD}</div>
-    ${PLAN.TOTALS.map((_, i) => `<div class="row"><b>${i + 1}</b>${cells(i + 1, next)}</div>`).join('')}</section>`;
+    ${Array.from({ length: p.weeks }, (_, i) => `<div class="row"><b>${i + 1}</b>${cells(p, i + 1, next)}</div>`).join('')}</section>`;
 }
 function settingsView() {
   const opt = (k, a, b) => `<label class="opt"><span><b>${a}</b><small>${b}</small></span><input type="checkbox" id="set-${k}" data-set="${k}" ${settings[k] ? 'checked' : ''}></label>`;
@@ -151,7 +160,7 @@ function settingsView() {
     <button class="line" data-a="reset">Clear all progress</button></section>`;
 }
 function render() {
-  $('#view').innerHTML = { today, plan, settings: settingsView }[tab]();
+  $('#view').innerHTML = { today, plan10: () => plan(PROGRAMS[10]), plan20: () => plan(PROGRAMS[20]), settings: settingsView }[tab]();
   document.querySelectorAll('#tabs button').forEach(b =>
     b.dataset.v === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
 }
@@ -223,7 +232,7 @@ const persist = () => P && save('active', { id: P.s.id, ...P.eng.state() });
 function start(s, state) {
   if (sheet.open) sheet.close();
   P = { s, eng: new Engine(s.segs, state), paused: !!state, last: Date.now(), saved: 0, dist: new Distance(), gpsState: '' };
-  if (!state) { wakeAudio(); cue(P.eng.seg); }
+  if (!state) { follow(s.program); wakeAudio(); cue(P.eng.seg); }
   syncDevice(); draw(); persist();
   P.timer = setInterval(loop, 200);
 }
@@ -322,12 +331,12 @@ function finish() {
   const { s, run } = complete();
   [660, 880, 1100, 1320].forEach((f, i) => tone(f, i * 0.15, 0.3)); buzz([300, 100, 300, 100, 600]);
   say(kind(s) === 'race' ? 'You ran 5 kilometres. Congratulations!' : 'Workout complete. Well done!');
-  const n = nextSession();
+  const n = nextSession(), { sessions } = current(), done = sessions.filter(isDone).length;
   tab = 'today'; render();
   el.className = 'end'; el.hidden = false; $('#view').inert = $('#tabs').inert = true;
   el.innerHTML = `<div class="mid"><h2>${kind(s) === 'race' ? 'You ran 5k' : 'Session done'}</h2>
-    <div class="time">${run ? clock(run) : SESSIONS.filter(isDone).length}</div>
-    <p class="sub">${run ? 'minutes of running' : 'sessions done out of 40'}</p>
+    <div class="time">${run ? clock(run) : done}</div>
+    <p class="sub">${run ? 'minutes of running' : 'sessions done out of ${sessions.length}'}</p>
     <p class="sub">${title(s)} is ticked off.${n ? ` Next: ${title(n)}.` : ''}</p></div>
     <button class="big" data-a="finished">Done</button>`;
 }
@@ -336,6 +345,7 @@ function finish() {
 let holdT;
 const actions = {
   tab: b => { tab = b.dataset.v; render(); scrollTo(0, 0); },
+  follow: b => { follow(b.dataset.p); tab = 'today'; render(); scrollTo(0, 0); },
   open: b => openSession(byId[b.dataset.id]),
   close: () => sheet.close(),
   start: b => start(byId[b.dataset.id]),
@@ -343,7 +353,7 @@ const actions = {
   untick: b => { sheet.close(); setTick(b.dataset.id, false); },
   undo: () => { undo?.(); $('#toast').hidden = true; },
   test: () => { wakeAudio(); [660, 880, 1100].forEach((f, i) => tone(f, i * 0.16, 0.22)); buzz(300); say('Run, 2 minutes'); },
-  reset: () => show(`<h2>Clear all progress?</h2><p class="soft">Every ticked day goes back to not done.</p>
+  reset: () => show(`<h2>Clear all progress?</h2><p class="soft">Every ticked day in both plans goes back to not done.</p>
     <button class="line" data-a="resetyes">Clear progress</button><button class="line" data-a="close">Keep it</button>`),
   resetyes: () => {
     const old = structuredClone(log);
