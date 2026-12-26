@@ -103,7 +103,7 @@ function lines(s) {
   out.push([z.type === 'walk' ? 'Cool down' : 'Finish', cap(words(z))]);
   return out;
 }
-const steps = s => `<dl class="steps">${lines(s).map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
+const steps = s => `<dl class="steps">${lines(s).map(([a, b]) => `<div class="${s.day === 'mon' ? 'str' : /run/i.test(b) ? 'run' : ''}"><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
 
 /* ---------- screens ---------- */
 let tab = 'today';
