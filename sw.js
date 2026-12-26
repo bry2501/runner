@@ -1,6 +1,6 @@
 // Network first, cache as fallback: always current online, fully usable offline.
-const CACHE = '5k-v1';
-const FILES = ['./', 'style.css', 'plan.js', 'engine.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = '5k-v2';
+const FILES = ['./', 'style.css', 'plan.js', 'engine.js', 'app.js', 'fonts/nunito.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

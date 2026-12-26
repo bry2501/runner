@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert');
 const { PROGRAMS, TOTALS } = require('../plan.js');
 const SESSIONS = PROGRAMS[10].sessions, LONG = PROGRAMS[20].sessions;
-const { Engine, Distance } = require('../engine.js');
+const { Engine, Distance, timeline } = require('../engine.js');
 const run = s => s.segs.filter(x => x.type === 'run' && x.dur).reduce((a, x) => a + x.dur, 0) / 60;
 const get = id => SESSIONS.find(s => s.id === id);
 
@@ -77,4 +77,21 @@ test('gps distance ignores jitter, bad fixes and jumps', () => {
   assert.equal(d.add(51.01001, 0, 5, 401000), 0);
   assert.equal(d.add(51.02, 0, 80, 402000), 0);
   assert.equal(d.add(52, 0, 5, 403000), 0);
+});
+test('native timeline matches the clock for every session', () => {
+  for (const s of [...SESSIONS, ...LONG]) {
+    const { events, run } = timeline(s.segs, 0, 0, 0, 'done', true);
+    const starts = l => l.filter(e => e.kind === 'hard' || e.kind === 'easy').map(e => e.at);
+    const e = new Engine(s.segs), want = [0]; let t = 0;
+    while (!e.done && e.seg.dur) { const d = e.seg.dur * 1000; e.advance(d); t += d; if (!e.done) want.push(t); }
+    assert.deepEqual(starts(events), want, s.id);
+    if (run) { assert.equal(run.at, t); assert.equal(run.after.at(-1).kind, 'done'); }
+    else assert.deepEqual([events.at(-1).kind, events.at(-1).at], ['done', t]);
+    for (const l of [events, run?.after || []]) assert.ok(l.every((x, i) => !i || x.at >= l[i - 1].at));
+  }
+});
+test('native timeline resumes mid-step without repeating the cue', () => {
+  const { events } = timeline(get('w1-tue').segs, 0, 290000, 0, 'done', false);
+  assert.deepEqual(events.slice(0, 5).map(e => [e.at, e.kind]),
+    [[0, 'label'], [7000, 'tick'], [8000, 'tick'], [9000, 'tick'], [10000, 'easy']]);
 });

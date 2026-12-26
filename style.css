@@ -1,3 +1,4 @@
+@font-face{font-family:Nunito;src:url(fonts/nunito.woff2) format("woff2");font-weight:200 1000;font-display:swap}
 :root{color-scheme:light dark;
   --bg:light-dark(#fdf6f3,#2a2033);--ink:light-dark(#43314f,#f6ecf0);--soft:light-dark(#705f7c,#c0b0ca);
   --line:light-dark(#ecdfe3,#4a3b56);--card:light-dark(#fff,#382b43);

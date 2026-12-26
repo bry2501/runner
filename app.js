@@ -67,21 +67,16 @@ function nextSession({ sessions } = current()) {
   return sessions.slice(last + 1).find(s => !isDone(s)) || sessions.find(s => !isDone(s));
 }
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const spoken = s => {
-  const m = Math.floor(s / 60), r = s % 60, p = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
-  return [m && p(m, 'minute'), r && p(r, 'second')].filter(Boolean).join(' ');
-};
 const kmOf = s => s.segs.find(x => x.km)?.km;
 const total = s => s.segs.reduce((a, x) => a + (x.dur || 0), 0);
 const kind = s => s.day === 'mon' ? 'str' : s.race ? 'race' : 'run';
 const title = s => `Week ${s.week}, ${DAYS[s.day]}`;
-const stepName = x => x.name || { run: 'Run', walk: 'Walk', rest: 'Rest' }[x.type];
 const amount = x => x.km ? `${x.km} km` : clock(x.dur);
 const words = x => {
   const m = Math.floor(x.dur / 60), r = x.dur % 60;
   return `${x.type} ${x.km ? `${x.km} km` : [m && `${m} min`, r && `${r} sec`].filter(Boolean).join(' ')}`;
 };
-const cap = t => t[0].toUpperCase() + t.slice(1);
+const upper = t => t[0].toUpperCase() + t.slice(1);
 // One line, for the plan list.
 const brief = s => s.day === 'mon' ? `Strength, ${Math.round(total(s) / 60)} minutes` :
   kmOf(s) ? `Run ${kmOf(s)} km` : `Walk and run, ${Math.round(total(s) / 60)} minutes`;
@@ -89,18 +84,18 @@ const brief = s => s.day === 'mon' ? `Strength, ${Math.round(total(s) / 60)} min
 function lines(s) {
   const g = s.segs;
   if (s.day === 'mon') return [['Do twice', g.filter(x => x.type === 'move' && x.round === 1).map(x => x.name).join(', ')], ['Each one', '40 seconds, then rest 20 seconds']];
-  if (g.length === 1) return [['Today is the day', cap(words(g[0]))]];
-  const out = [[g[0].type === 'walk' ? 'Warm up' : 'Start', cap(words(g[0]))]];
+  if (g.length === 1) return [['Today is the day', upper(words(g[0]))]];
+  const out = [[g[0].type === 'walk' ? 'Warm up' : 'Start', upper(words(g[0]))]];
   for (let i = 1; i < g.length - 1;) {
     const n = g[i].rounds;
     let j = i + 1;
     if (n) while (g[j].round === 1) j++;
     else while (j < g.length - 1 && !g[j].rounds) j++;
-    out.push([n ? `Repeat ${n} times` : 'Then', cap(g.slice(i, j).map(words).join(', '))]);
+    out.push([n ? `Repeat ${n} times` : 'Then', upper(g.slice(i, j).map(words).join(', '))]);
     i = n ? i + n * (j - i) : j;
   }
   const z = g[g.length - 1];
-  out.push([z.type === 'walk' ? 'Cool down' : 'Finish', cap(words(z))]);
+  out.push([z.type === 'walk' ? 'Cool down' : 'Finish', upper(words(z))]);
   return out;
 }
 const steps = s => `<dl class="steps">${lines(s).map(([a, b]) => `<div class="${s.day === 'mon' ? 'str' : /run/i.test(b) ? 'run' : ''}"><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
@@ -150,10 +145,10 @@ function settingsView() {
   return `<section class="wrap page"><h1>Settings</h1>
     ${opt('voice', 'Voice', 'Says when to run and walk')}
     ${opt('beeps', 'Beeps', 'Counts down the last 3 seconds')}
-    ${opt('vibrate', 'Vibration', 'Not available on iPhone')}
+    ${opt('vibrate', 'Vibration', cap ? 'Buzzes when you change pace' : 'Not available on iPhone')}
     ${opt('gps', 'GPS distance', 'Measures the Saturday kilometres')}
     <button class="line" style="margin-top:22px" data-a="test">Test the sound</button>
-    <p class="note">Keep the app open on screen while you train. If you lock the phone the clock stays right, but the phone may silence the cues. Tap Lock on the timer before putting the phone in a pocket.</p>
+    <p class="note">${cap ? 'You can lock your phone or use other apps during a session. The voice and beeps carry on.' : 'Keep the app open on screen while you train. If you lock the phone the clock stays right, but the phone may silence the cues. Tap Lock on the timer before putting the phone in a pocket.'}</p>
     <button class="line" data-a="reset">Clear all progress</button></section>`;
 }
 function render() {
@@ -212,17 +207,45 @@ function say(text) {
   speechSynthesis.speak(u);
 }
 function buzz(p) { if (settings.vibrate) try { navigator.vibrate?.(p); } catch {} }
-function cue(x) { // rising = go harder, falling = ease off
-  const hard = x.type === 'run' || x.type === 'move';
+function cue() { // rising = go harder, falling = ease off
+  const { segs, idx } = P.eng, hard = isHard(segs[idx]);
   (hard ? [660, 880, 1100] : [660, 440]).forEach((f, i) => tone(f, i * 0.16, 0.22));
   buzz(hard ? [200, 80, 200, 80, 200] : [500]);
-  const prev = P.eng.segs[P.eng.idx - 1];
-  let t = x.name || (prev?.type === x.type ? { run: 'Keep running', walk: 'Keep walking' }[x.type] : stepName(x));
-  t += x.km ? ` ${x.km} kilometres` : `, ${spoken(x.dur)}`;
-  if (x.rounds && hard) t += `. ${x.round} of ${x.rounds}`;
-  if (x.type === 'rest' && P.eng.segs[P.eng.idx + 1]) t += `. Next, ${stepName(P.eng.segs[P.eng.idx + 1])}`;
-  say(t);
+  say(cueText(segs, idx));
 }
+
+/* ---------- Android app ---------- */
+// In the app, a native service owns sound, GPS and the notification, so they keep going with the screen locked.
+// It is handed the whole timeline on every start, pause or skip; this page then only has to draw.
+const cap = window.Capacitor?.isNativePlatform?.() ? window.Capacitor : null;
+const native = (method, args = {}) => cap ? cap.nativePromise('Workout', method, args).catch(() => {}) : null;
+const doneText = s => kind(s) === 'race' ? 'You ran 5 kilometres. Congratulations!' : 'Workout complete. Well done!';
+function sendTimeline(cueNow) {
+  const { voice, beeps, vibrate, gps } = settings, { segs, idx, ms, metres } = P.eng;
+  native('run', { voice, beeps, vibrate, gps, title: title(P.s), ...timeline(segs, idx, ms, metres, doneText(P.s), cueNow) });
+}
+function onDistance(d) {
+  if (!P || P.paused) return;
+  loop();
+  const eng = P?.eng; if (!eng?.seg.km) return;
+  if (d.fix) P.gpsState = 'on';
+  if (d.metres > eng.metres) eng.metres = d.metres;
+  if (d.reachedAt) { // may have happened a while ago, while this page was asleep
+    const over = Math.min(eng.ms, Math.max(0, Date.now() - d.reachedAt));
+    eng.ms -= over; eng.runMs -= over; eng.next(); eng.advance(over);
+    eng.done ? finish(true) : changed(true);
+  } else tick();
+}
+if (cap) cap.addListener('Workout', 'distance', onDistance);
+const catchUp = async () => { const d = cap && await native('state'); if (d) onDistance(d); };
+// Android back button. False sends the app to the background, where a workout carries on.
+window.appBack = () => {
+  if (sheet.open) { sheet.close(); return true; }
+  if (P) return false;
+  if (!el.hidden) { actions.finished(); return true; }
+  if (tab !== 'today') { tab = 'today'; render(); return true; }
+  return false;
+};
 
 /* ---------- player ---------- */
 let P = null; // {s, eng, paused, last, beeped, gps, gpsState, wake}
@@ -232,7 +255,7 @@ const persist = () => P && save('active', { id: P.s.id, ...P.eng.state() });
 function start(s, state) {
   if (sheet.open) sheet.close();
   P = { s, eng: new Engine(s.segs, state), paused: !!state, last: Date.now(), saved: 0, dist: new Distance(), gpsState: '' };
-  if (!state) { follow(s.program); wakeAudio(); cue(P.eng.seg); }
+  if (!state) { follow(s.program); if (cap) sendTimeline(true); else { wakeAudio(); cue(); } }
   syncDevice(); draw(); persist();
   P.timer = setInterval(loop, 200);
 }
@@ -240,22 +263,29 @@ function loop() {
   if (!P || P.paused) return;
   const now = Date.now(), dt = Math.max(0, now - P.last); P.last = now;
   const moved = P.eng.advance(dt);
-  if (P.eng.done) return finish();
-  if (moved) return changed();
+  if (P.eng.done) return finish(true);
+  if (moved) return changed(true);
   const x = P.eng.seg, left = P.eng.left;
   if (left !== P.beeped) {
     P.beeped = left;
-    if (left && left <= 3) tone(520);
-    if (left === 60 && x.dur >= 240) say('One minute left');
+    if (left && left <= 3 && !cap) tone(520);
+    if (left === 60 && x.dur >= 240 && !cap) say('One minute left');
   }
   if (now - P.saved > 2000) { P.saved = now; persist(); }
   tick();
 }
-function changed() { P.beeped = null; P.last = Date.now(); cue(P.eng.seg); syncDevice(); draw(); persist(); }
+// auto: the clock moved on by itself, so the native timeline already covers it.
+function changed(auto) {
+  P.beeped = null; P.last = Date.now();
+  if (!cap) cue(); else if (!auto) sendTimeline(true);
+  syncDevice(); draw(); persist();
+}
 function pause(on) {
   loop(); if (!P) return;
   P.paused = on; P.last = Date.now();
-  if (on) window.speechSynthesis?.cancel(); else { wakeAudio(); P.dist.last = null; }
+  if (cap) on ? native('stop') : sendTimeline(false);
+  else if (on) window.speechSynthesis?.cancel();
+  else { wakeAudio(); P.dist.last = null; }
   syncDevice(); draw(); persist();
 }
 function draw() {
@@ -288,6 +318,7 @@ function tick() {
 // Screen wake lock and GPS follow the player state.
 async function syncDevice() {
   const me = P, on = P && !P.paused;
+  if (cap) return native('awake', { on: !!on });
   if (on && P.eng.seg.km && settings.gps && navigator.geolocation) {
     if (P.gps == null) {
       P.gpsState = 'wait';
@@ -313,27 +344,31 @@ async function syncDevice() {
   } else if (P && !on) { P.wake?.release(); P.wake = null; }
 }
 function stopGps(p) { if (p?.gps != null) { navigator.geolocation.clearWatch(p.gps); p.gps = null; p.gpsState = ''; p.dist.last = null; } }
-function go() { if (P.paused) wakeAudio(); P.paused = false; changed(); }
+function go() { if (P.paused && !cap) wakeAudio(); P.paused = false; changed(); }
 function skip() { P.eng.next(); P.eng.done ? finish() : changed(); }
-function close() {
+function close(keepSound) {
+  if (cap) { native('awake', { on: false }); if (!keepSound) native('stop'); }
   clearInterval(P.timer); stopGps(P); P.wake?.release(); P = null; save('active', null);
   el.hidden = true; $('#view').inert = $('#tabs').inert = false;
 }
-function complete() {
+function complete(keepSound) {
   const { s, eng } = P, run = Math.round(eng.runMs / 1000);
-  close(); mark(s.id, true, { run });
+  close(keepSound); mark(s.id, true, { run });
   return { s, run };
 }
-function finish() {
-  const { s, run } = complete();
-  [660, 880, 1100, 1320].forEach((f, i) => tone(f, i * 0.15, 0.3)); buzz([300, 100, 300, 100, 600]);
-  say(kind(s) === 'race' ? 'You ran 5 kilometres. Congratulations!' : 'Workout complete. Well done!');
+function finish(auto) {
+  const { s, run } = complete(true);
+  if (cap) { if (!auto) native('run', { ...settings, title: title(s), ...timeline([], 0, 0, 0, doneText(s)) }); }
+  else {
+    [660, 880, 1100, 1320].forEach((f, i) => tone(f, i * 0.15, 0.3)); buzz([300, 100, 300, 100, 600]);
+    say(doneText(s));
+  }
   const n = nextSession(), { sessions } = current(), done = sessions.filter(isDone).length;
   tab = 'today'; render();
   el.className = 'end'; el.hidden = false; $('#view').inert = $('#tabs').inert = true;
   el.innerHTML = `<div class="mid"><h2>${kind(s) === 'race' ? 'You ran 5k' : 'Session done'}</h2>
     <div class="time">${run ? clock(run) : done}</div>
-    <p class="sub">${run ? 'minutes of running' : 'sessions done out of ${sessions.length}'}</p>
+    <p class="sub">${run ? 'minutes of running' : `sessions done out of ${sessions.length}`}</p>
     <p class="sub">${title(s)} is marked as done.${n ? ` Next: ${title(n)}.` : ''}</p></div>
     <button class="big" data-a="finished">Done</button>`;
 }
@@ -346,11 +381,17 @@ const actions = {
   length: b => { follow(b.dataset.p); openWeeks = new Set([nextSession()?.week]); render(); },
   open: b => openSession(byId[b.dataset.id]),
   close: () => sheet.close(),
-  start: b => start(byId[b.dataset.id]),
+  start: async b => {
+    const s = byId[b.dataset.id];
+    if (cap) { b.disabled = true; await native('prepare', { location: !!kmOf(s) && settings.gps }); }
+    start(s);
+  },
   tick: b => { if (sheet.open) sheet.close(); setTick(b.dataset.id, true); },
   untick: b => { if (sheet.open) sheet.close(); setTick(b.dataset.id, false); },
   undo: () => { undo?.(); $('#toast').hidden = true; },
-  test: () => { wakeAudio(); [660, 880, 1100].forEach((f, i) => tone(f, i * 0.16, 0.22)); buzz(300); say('Run, 2 minutes'); },
+  test: () => {
+    if (cap) return native('run', { ...settings, title: 'Sound test', events: [{ at: 0, kind: 'hard', say: 'Run, 2 minutes', label: 'Sound test', lasts: 0 }, { at: 7000, kind: 'end' }] });
+    wakeAudio(); [660, 880, 1100].forEach((f, i) => tone(f, i * 0.16, 0.22)); buzz(300); say('Run, 2 minutes'); },
   reset: () => show(`<h2>Clear all progress?</h2><p class="soft">Every ticked day in both plans goes back to not done.</p>
     <button class="line" data-a="resetyes">Clear progress</button><button class="line" data-a="close">Keep it</button>`),
   resetyes: () => {
@@ -399,7 +440,7 @@ for (const t of ['pointerup', 'pointercancel', 'keyup']) document.addEventListen
 document.addEventListener('contextmenu', e => { if (e.target.closest('#player')) e.preventDefault(); });
 document.addEventListener('visibilitychange', () => {
   persist();
-  if (document.visibilityState === 'visible') { if (P && !P.paused) { wakeAudio(); loop(); if (P) syncDevice(); } else if (!P && el.hidden && !sheet.open) render(); }
+  if (document.visibilityState === 'visible') { if (P && !P.paused && cap) catchUp(); else if (P && !P.paused) { wakeAudio(); loop(); if (P) syncDevice(); } else if (!P && el.hidden && !sheet.open) render(); }
 });
 addEventListener('pagehide', persist);
 
@@ -410,6 +451,7 @@ if (active && byId[active.id] && byId[active.id].segs[active.idx]) {
   const { id, ...state } = active; start(byId[id], state); // reopens paused
 }
 connect();
-if ('serviceWorker' in navigator && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (cap) native('stop');
+if ('serviceWorker' in navigator && !window.claude && !cap) navigator.serviceWorker.register('sw.js').catch(() => {});
 navigator.storage?.persist?.().catch?.(() => {});
 }
