@@ -2,7 +2,8 @@
 const { PROGRAMS } = PLAN;
 const ALL = Object.values(PROGRAMS).flatMap(p => p.sessions);
 const $ = s => document.querySelector(s);
-const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+// Sessions are numbered within the week. The mon/tue/thu/sat keys only live on in saved progress.
+const DAYS = { mon: 'Day 1', tue: 'Day 2', thu: 'Day 3', sat: 'Day 4' };
 const byId = Object.fromEntries(ALL.map(s => [s.id, s]));
 
 /* ---------- storage ---------- */
@@ -132,7 +133,7 @@ function plan() {
   return `<section class="wrap page"><h1>Your plan</h1>
     <div class="switch" role="group" aria-label="Plan length">${[10, 20].map(k =>
       `<button data-a="length" data-p="${k}" aria-pressed="${p.weeks === k}">${k} weeks</button>`).join('')}</div>
-    <p class="soft">Rest on Wednesday, Friday and Sunday.</p>
+    <p class="soft">Take a rest day after Days 2, 3 and 4.</p>
     ${Array.from({ length: p.weeks }, (_, i) => {
       const w = i + 1, ss = p.sessions.filter(x => x.week === w), n = ss.filter(isDone).length;
       return `<details data-w="${w}" ${openWeeks.has(w) ? 'open' : ''}><summary><b>Week ${w}</b><span>${n === 4 ? 'Done' : n ? `${n} of 4 done` : ''}</span></summary>
@@ -146,7 +147,7 @@ function settingsView() {
     ${opt('voice', 'Voice', 'Says when to run and walk')}
     ${opt('beeps', 'Beeps', 'Counts down the last 3 seconds')}
     ${opt('vibrate', 'Vibration', cap ? 'Buzzes when you change pace' : 'Not available on iPhone')}
-    ${opt('gps', 'GPS distance', 'Measures the Saturday kilometres')}
+    ${opt('gps', 'GPS distance', 'Measures the kilometres on Day 4')}
     <button class="line" style="margin-top:22px" data-a="test">Test the sound</button>
     <p class="note">${cap ? 'You can lock your phone or use other apps during a session. The voice and beeps carry on.' : 'Keep the app open on screen while you train. If you lock the phone the clock stays right, but the phone may silence the cues. Tap Lock on the timer before putting the phone in a pocket.'}</p>
     <button class="line" data-a="reset">Clear all progress</button></section>`;
